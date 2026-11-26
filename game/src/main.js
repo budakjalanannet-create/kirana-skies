@@ -164,7 +164,7 @@ function setStatus(text) {
 // real gameplay state and holds it there, so the maker's screenshots are
 // honest renders of the game itself. Normal play never uses these.
 const SCENES = {
-  cover: { x: 0, z: 2420, y: RUNWAYS[0].elev + 1.6, headingDeg: 0, pitch: 0, roll: 0, speed: 11, throttle: 0.9, view: 'cockpit', ground: true },
+  cover: { x: -487, z: 3115, y: 190, headingDeg: 8, pitch: 0, roll: 0.12, speed: 54, throttle: 0.85, view: 'chase', nextRing: 0 },
   rings: { x: -60, z: -40, y: 197, headingDeg: -40, pitch: 0.02, roll: 0.22, speed: 52, throttle: 0.8, view: 'cockpit', nextRing: 1 },
   chase: { x: 420, z: -1750, y: 320, headingDeg: 58, pitch: 0.02, roll: 0.42, speed: 55, throttle: 0.85, view: 'chase', nextRing: 5 },
   approach: { x: 1536, z: -2637, y: 108, headingDeg: 40, pitch: -0.05, roll: 0, speed: 33, throttle: 0.32, view: 'cockpit', nextRing: 5 },

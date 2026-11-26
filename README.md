@@ -18,6 +18,12 @@ town's lit windows, the cockpit with its six working backlit instruments,
 and every sound, synthesized live with WebAudio. No libraries, no assets,
 no network requests — just static files.
 
+Round-3 polish: a true golden-hour grade — the sun sits lower, the sky
+melts indigo → rose → apricot, and the sea carries reef shallows, foam
+collars and finer sun glitter. The shores gained rocks, anchored boats
+and wheeling gulls; the airfield towers grew lit cabs and blinking
+beacons; and the lighthouse now sweeps a rotating beam across the dusk.
+
 ## Run it
 
 ```sh

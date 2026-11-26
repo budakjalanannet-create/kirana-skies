@@ -122,6 +122,20 @@ export const BUILDINGS = [];
       });
     }
   }
+  // A fishing village on Kirana's east shore — more lit windows at dusk.
+  for (let gx = 0; gx < 4; gx++) {
+    for (let gz = 0; gz < 3; gz++) {
+      if (rand() < 0.25) continue;
+      const x = 640 + gx * 64 + (rand() - 0.5) * 20;
+      const z = 2720 + gz * 68 + (rand() - 0.5) * 20;
+      if (terrainHeight(x, z) < 3) continue;
+      BUILDINGS.push({
+        x, z, w: 20 + rand() * 12, d: 20 + rand() * 12,
+        h: 8 + rand() * rand() * 12, rot: (rand() - 0.5) * 0.4,
+        town: true, seed: rand() * 1000,
+      });
+    }
+  }
   // Airport furniture: hangars, a terminal and a tower at each field.
   const airport = (rwy, side) => {
     const h = (rwy.headingDeg * Math.PI) / 180;
@@ -135,14 +149,14 @@ export const BUILDINGS = [];
   airport(RUNWAYS[1], -1);
 }
 
-export const LIGHTHOUSE = { x: 1925, z: 330, height: 37 };
+export const LIGHTHOUSE = { x: 1925, z: 330, height: 46 };
 
 /** Palm trees scattered over the low island slopes. */
 export const PALMS = [];
 {
   const rand = rng(777);
   let guard = 0;
-  while (PALMS.length < 150 && guard++ < 4000) {
+  while (PALMS.length < 195 && guard++ < 6000) {
     const isl = ISLANDS[Math.floor(rand() * ISLANDS.length)];
     const a = rand() * Math.PI * 2, d = Math.sqrt(rand()) * isl.r * 0.92;
     const x = isl.x + Math.cos(a) * d, z = isl.z + Math.sin(a) * d;
@@ -164,9 +178,30 @@ export const CLOUDS = [];
   }
 }
 
-/** The low evening sun: azimuth 297°, elevation ~12.5°. */
+/** Shoreline rocks — jagged little islets and boulders at the water's edge. */
+export const ROCKS = [];
+{
+  const rand = rng(31337);
+  let guard = 0;
+  while (ROCKS.length < 64 && guard++ < 3000) {
+    const isl = ISLANDS[Math.floor(rand() * ISLANDS.length)];
+    const a = rand() * Math.PI * 2, d = isl.r * (0.96 + rand() * 0.12);
+    const x = isl.x + Math.cos(a) * d, z = isl.z + Math.sin(a) * d;
+    if (terrainHeight(x, z) > 2.5) continue;
+    ROCKS.push({ x, z, s: 2.5 + rand() * 6.5, seed: rand() * 10 });
+  }
+}
+
+/** Small boats riding at anchor off the harbour and the home shore. */
+export const BOATS = [
+  { x: 1720, z: 480, hdg: 0.6, sail: true, seed: 1.7 },
+  { x: 1600, z: 60, hdg: 2.4, sail: true, seed: 4.2 },
+  { x: 520, z: 1330, hdg: -0.8, sail: false, seed: 8.9 },
+];
+
+/** The low evening sun: azimuth 297°, elevation ~9° — true golden hour. */
 export const SUN = (() => {
-  const az = (297 * Math.PI) / 180, el = (12.5 * Math.PI) / 180;
+  const az = (297 * Math.PI) / 180, el = (9 * Math.PI) / 180;
   return {
     dir: { x: Math.sin(az) * Math.cos(el), y: Math.sin(el), z: -Math.cos(az) * Math.cos(el) },
   };

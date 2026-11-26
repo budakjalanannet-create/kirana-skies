@@ -4,7 +4,7 @@
 
 import {
   terrainHeight, RUNWAYS, RINGS, RING_RADIUS, BUILDINGS, PALMS, CLOUDS,
-  LIGHTHOUSE, SUN, VOLCANO, runwayFrame,
+  LIGHTHOUSE, SUN, VOLCANO, ROCKS, BOATS, runwayFrame,
 } from './world.js';
 
 export const VIEW_W = 1280;
@@ -31,8 +31,8 @@ const SAND = [232, 209, 148];
 const GRASS_LO = [94, 171, 66];
 const GRASS_HI = [38, 110, 50];
 const ROCK = [138, 126, 112];
-const BASALT_LO = [86, 66, 52];
-const BASALT_HI = [52, 40, 34];
+const BASALT_LO = [76, 57, 43];
+const BASALT_HI = [45, 34, 28];
 
 export class Renderer {
   constructor(canvas) {
@@ -160,6 +160,7 @@ export class Renderer {
     this.drawSky(state);
     this.drawTerrain(state);
     this.drawObjects(state);
+    this.drawBirds(state);
     this.drawRings(state);
     if (view === 'chase') this.drawChasePlane(state);
     else this.drawCockpit(state);
@@ -170,39 +171,79 @@ export class Renderer {
   // ---------------------------------------------------------------- sky
   drawSky(state) {
     const ctx = this.ctx;
+    // True golden hour: indigo zenith melting through violet and rose into
+    // apricot at the horizon, so the light feels low from every heading.
     const g = ctx.createLinearGradient(0, 0, 0, VIEW_H);
-    g.addColorStop(0, '#26466e');
-    g.addColorStop(0.42, '#6f9ec7');
-    g.addColorStop(0.68, '#e9a05f');
-    g.addColorStop(1, '#f7c489');
+    g.addColorStop(0, '#1d2749');
+    g.addColorStop(0.30, '#4c4270');
+    g.addColorStop(0.50, '#a85a5e');
+    g.addColorStop(0.65, '#e07f47');
+    g.addColorStop(0.82, '#f9b968');
+    g.addColorStop(1, '#ffe0a1');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-    // The low sun, with glare.
+    // The low sun, with glare and a wide atmospheric halo.
     const sp = this.project(
       this.cam.x + SUN.dir.x * 9000, this.cam.y + SUN.dir.y * 9000, this.cam.z + SUN.dir.z * 9000,
     );
     if (sp) {
-      const glow = ctx.createRadialGradient(sp.x, sp.y, 4, sp.x, sp.y, 340);
-      glow.addColorStop(0, 'rgba(255,236,190,0.95)');
-      glow.addColorStop(0.12, 'rgba(255,205,130,0.55)');
+      const halo = ctx.createRadialGradient(sp.x, sp.y, 40, sp.x, sp.y, 1000);
+      halo.addColorStop(0, 'rgba(255,190,120,0.20)');
+      halo.addColorStop(1, 'rgba(255,190,120,0)');
+      ctx.fillStyle = halo;
+      ctx.fillRect(sp.x - 1000, sp.y - 1000, 2000, 2000);
+      const glow = ctx.createRadialGradient(sp.x, sp.y, 4, sp.x, sp.y, 430);
+      glow.addColorStop(0, 'rgba(255,238,196,0.95)');
+      glow.addColorStop(0.12, 'rgba(255,206,132,0.55)');
       glow.addColorStop(1, 'rgba(255,190,110,0)');
       ctx.fillStyle = glow;
-      ctx.fillRect(sp.x - 340, sp.y - 340, 680, 680);
-      ctx.fillStyle = '#fff3cf';
+      ctx.fillRect(sp.x - 430, sp.y - 430, 860, 860);
+      ctx.fillStyle = '#fff6da';
       ctx.beginPath();
-      ctx.arc(sp.x, sp.y, 26, 0, Math.PI * 2);
+      ctx.arc(sp.x, sp.y, 24, 0, Math.PI * 2);
       ctx.fill();
     }
+    this.drawSilhouettes(state);
+  }
+
+  /** Far-off islands beyond the charted ones: hazy humps on the horizon. */
+  drawSilhouettes(state) {
+    const ctx = this.ctx;
+    const isles = [
+      { x: -8600, z: -7200, w: 3400, h: 210 },
+      { x: 9200, z: -5800, w: 4200, h: 260 },
+      { x: 7800, z: 7400, w: 3000, h: 170 },
+      { x: -8200, z: 6400, w: 3600, h: 190 },
+    ];
+    for (const s of isles) {
+      const p = this.project(s.x, 0, s.z);
+      if (!p || p.d > 15000) continue;
+      const sc = this.cam.f / p.d;
+      // Dusky violet, only part-hazed: dark enough to read as land against
+      // the bright horizon, and anchored with its chord at sea level.
+      const col = mix([52, 48, 80], HAZE, clamp(p.d / 16000, 0.22, 0.52));
+      ctx.fillStyle = css(col, 0.9);
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y, (s.w / 2) * sc, s.h * sc, 0, Math.PI, Math.PI * 2);
+      ctx.fill();
+    }
+    void state;
   }
 
   // ------------------------------------------------------------ terrain
-  quadColor(hAvg, hMin, hMax, gx, gz, time) {
+  quadColor(hAvg, hMin, hMax, gx, gz, time, cell = 52) {
     let col;
     if (hMax < 0.25) {
-      const depth = clamp(-hAvg / 7, 0, 1);
+      const depth = clamp(-hAvg / 10, 0, 1);
       col = mix(SEA_SHALLOW, SEA_DEEP, depth);
-      if (hash(gx * 0.37, gz * 0.37 + Math.floor(time * 2.2) * 7.7) > 0.94) {
-        col = mix(col, [255, 240, 200], 0.16); // sun glitter
+      // Broad reef shallows drifting through the lagoon — a smooth,
+      // low-frequency wash so the sea reads as water, not patchwork.
+      const reef = 0.5 + 0.5 * Math.sin(gx * 0.0016 + 2.1) * Math.sin(gz * 0.00135 - 0.7);
+      col = mix(col, [70, 182, 166], reef * 0.16 * (1 - depth));
+      // Sun glitter, only on the finer near/mid cells so it stays sparkle,
+      // never big flat blocks.
+      if (cell <= 260 && hash(gx * 0.37, gz * 0.37 + Math.floor(time * 2.2) * 7.7) > 0.925) {
+        col = mix(col, [255, 244, 205], 0.30);
       }
     } else if (hAvg < 1.7) {
       col = SAND;
@@ -212,16 +253,23 @@ export class Renderer {
       col = mix(GRASS_LO, GRASS_HI, clamp(hAvg / 78, 0, 1));
       const dvx = VOLCANO.x, dvz = VOLCANO.z;
       const dVol = Math.sqrt((gx - dvx) ** 2 + (gz - dvz) ** 2);
-      if (dVol < VOLCANO.r * 0.85 && hAvg > 42) {
-        col = mix(BASALT_LO, BASALT_HI, clamp((hAvg - 42) / 240, 0, 1));
+      if (dVol < VOLCANO.r * 0.95 && hAvg > 30) {
+        col = mix(BASALT_LO, BASALT_HI, clamp((hAvg - 30) / 220, 0, 1));
       }
     }
     // Slope shading: steep faces turn rocky and catch less light.
     const slope = hMax - hMin;
     if (hMax >= 0.25 && slope > 7) col = mix(col, ROCK, clamp((slope - 7) / 22, 0, 0.75));
+    // A pale foam collar where the land meets the sea.
+    if (hMin < 0.7 && hMax > 0.15) {
+      const foam = clamp(1 - Math.abs(hAvg - 0.05) / 0.85, 0, 1);
+      if (foam > 0) col = mix(col, [246, 248, 238], foam * 0.38);
+    }
+    // The golden-hour wash: everything leans a little toward the sun.
+    col = mix(col, [255, 190, 128], hMax < 0.25 ? 0.05 : 0.085);
     const light = clamp(1.06 - slope * 0.012, 0.72, 1.08);
     // A whisper of per-quad variation so big slopes don't read as flat card.
-    const tint = hMax >= 0.25 ? 0.95 + hash(gx * 1.31, gz * 1.17) * 0.10 : 1;
+    const tint = hMax >= 0.25 ? 0.965 + hash(gx * 1.31, gz * 1.17) * 0.07 : 1;
     return [col[0] * light * tint, col[1] * light * tint, col[2] * light * tint];
   }
 
@@ -261,9 +309,9 @@ export class Renderer {
           const hAvg = (h00 + h10 + h01 + h11) / 4;
           const hMin = Math.min(h00, h10, h01, h11);
           const hMax = Math.max(h00, h10, h01, h11);
-          let col = this.quadColor(hAvg, hMin, hMax, gx, gz, state.time);
+          let col = this.quadColor(hAvg, hMin, hMax, gx, gz, state.time, s);
           const fogF = 1 - Math.exp(-Math.max(0, depth) / 5200);
-          col = mix(col, HAZE, fogF * 0.92);
+          col = mix(col, HAZE, fogF * 0.85);
           quads.push({ cs, depth, col });
         }
       }
@@ -285,6 +333,8 @@ export class Renderer {
     for (const b of BUILDINGS) push(b.x, 0, b.z, () => this.drawBuilding(b, state));
     push(LIGHTHOUSE.x, 20, LIGHTHOUSE.z, () => this.drawLighthouse(state));
     for (const p of PALMS) push(p.x, p.h, p.z, () => this.drawPalm(p, state));
+    for (const r of ROCKS) push(r.x, 2, r.z, () => this.drawRock(r, state));
+    for (const b of BOATS) push(b.x, 1, b.z, () => this.drawBoat(b, state));
     for (const c of CLOUDS) push(c.x, c.y, c.z, () => this.drawCloud(c, state));
     // Volcano smoke puffs.
     for (let i = 0; i < 7; i++) {
@@ -410,23 +460,49 @@ export class Renderer {
     const drawnFaces = [];
     for (const f of viewFaces) drawnFaces.push({ pts: face(f.idxs, f.col, f.shade), f });
     face([4, 5, 6, 7], roof, 1.02);
-    // Lit windows on near town buildings — the harbour at dusk.
-    if (b.town && dist < 1050) {
+    // Lit windows at dusk — the harbour town, and the airfields too.
+    const litWindows = (cols, rows, v0, v1, threshold) => {
       for (const { pts, f } of drawnFaces) {
-        const cols = Math.max(2, Math.floor(b.w / 8));
-        const rows = Math.max(2, Math.floor(b.h / 6.5));
         for (let ix = 0; ix < cols; ix++) {
           for (let iy = 0; iy < rows; iy++) {
-            const u = (ix + 0.5) / cols, v = (iy + 0.5) / rows;
+            const u = (ix + 0.5) / cols, v = v0 + (v1 - v0) * ((iy + 0.5) / rows);
             const topEdge = lerp(pts[3].x, pts[2].x, u), topEdgeY = lerp(pts[3].y, pts[2].y, u);
             const botEdge = lerp(pts[0].x, pts[1].x, u), botEdgeY = lerp(pts[0].y, pts[1].y, u);
             const wx = lerp(botEdge, topEdge, v), wy = lerp(botEdgeY, topEdgeY, v);
-            const lit = hash(b.seed + ix * 17.3, iy * 29.7 + f.n[0] * 5) > 0.42;
+            const lit = hash(b.seed + ix * 17.3, iy * 29.7 + f.n[0] * 5) > threshold;
             ctx.fillStyle = lit ? 'rgba(255,212,137,0.92)' : 'rgba(24,28,34,0.85)';
             const s = clamp(1500 / dist, 1, 3.4);
             ctx.fillRect(wx - s / 2, wy - s / 2, s, s * 1.25);
           }
         }
+      }
+    };
+    if (b.town && dist < 1700) {
+      litWindows(Math.max(2, Math.floor(b.w / 8)), Math.max(2, Math.floor(b.h / 6.5)), 0, 1, 0.42);
+    } else if (!b.town && !b.tower && dist < 1900) {
+      // Terminals and hangars: a warm row or two of windows over the doors.
+      litWindows(Math.max(3, Math.floor(b.w / 7)), b.h >= 11 ? 2 : 1, 0.30, 0.78, 0.35);
+    }
+    // The tower cab glows against the dusk, and its beacon blinks.
+    if (b.tower && dist < 3000) {
+      for (const { pts } of drawnFaces) {
+        const ca = { x: lerp(pts[0].x, pts[3].x, 0.86), y: lerp(pts[0].y, pts[3].y, 0.86) };
+        const cb = { x: lerp(pts[1].x, pts[2].x, 0.86), y: lerp(pts[1].y, pts[2].y, 0.86) };
+        ctx.fillStyle = 'rgba(255,216,145,0.95)';
+        ctx.beginPath();
+        ctx.moveTo(ca.x, ca.y);
+        ctx.lineTo(cb.x, cb.y);
+        ctx.lineTo(pts[2].x, pts[2].y);
+        ctx.lineTo(pts[3].x, pts[3].y);
+        ctx.closePath();
+        ctx.fill();
+      }
+      const beacon = this.project(b.x, top + 1.6, b.z);
+      if (beacon && (state.time % 1.6) < 0.9) {
+        ctx.fillStyle = 'rgba(255,70,60,0.95)';
+        ctx.beginPath();
+        ctx.arc(beacon.x, beacon.y, clamp(1700 / dist, 1.4, 4), 0, Math.PI * 2);
+        ctx.fill();
       }
     }
     void state;
@@ -463,14 +539,32 @@ export class Renderer {
     }
     const lamp = this.project(x, base + height * 1.0, z);
     if (lamp) {
-      const glow = ctx.createRadialGradient(lamp.x, lamp.y, 1, lamp.x, lamp.y, clamp(9000 / lamp.d, 6, 42));
+      // The rotating beam, sweeping the dusk once every few seconds.
+      const ba = state.time * 0.45;
+      const bx = Math.sin(ba), bz = -Math.cos(ba);
+      const farC = this.project(x + bx * 900, base + height - 2, z + bz * 900);
+      const farU = this.project(x + bx * 900, base + height + 34, z + bz * 900);
+      if (farC && farU) {
+        const beamGrad = ctx.createLinearGradient(lamp.x, lamp.y, farC.x, farC.y);
+        beamGrad.addColorStop(0, 'rgba(255,242,196,0.26)');
+        beamGrad.addColorStop(1, 'rgba(255,242,196,0)');
+        ctx.fillStyle = beamGrad;
+        ctx.beginPath();
+        ctx.moveTo(lamp.x, lamp.y);
+        ctx.lineTo(farC.x, farC.y);
+        ctx.lineTo(farU.x, farU.y);
+        ctx.closePath();
+        ctx.fill();
+      }
+      const glowR = clamp(15000 / lamp.d, 14, 80);
+      const glow = ctx.createRadialGradient(lamp.x, lamp.y, 1, lamp.x, lamp.y, glowR);
       glow.addColorStop(0, 'rgba(255,240,200,0.95)');
       glow.addColorStop(1, 'rgba(255,220,150,0)');
       ctx.fillStyle = glow;
-      ctx.fillRect(lamp.x - 44, lamp.y - 44, 88, 88);
+      ctx.fillRect(lamp.x - glowR, lamp.y - glowR, glowR * 2, glowR * 2);
       ctx.fillStyle = '#fff6da';
       ctx.beginPath();
-      ctx.arc(lamp.x, lamp.y, clamp(2400 / lamp.d, 1.6, 6), 0, Math.PI * 2);
+      ctx.arc(lamp.x, lamp.y, clamp(3600 / lamp.d, 2.5, 8), 0, Math.PI * 2);
       ctx.fill();
     }
     void state;
@@ -512,12 +606,17 @@ export class Renderer {
     if (!p || p.d > 9500) return;
     const s = this.cam.f / p.d;
     const fogF = 1 - Math.exp(-p.d / 5200);
-    const alpha = 0.58 * (1 - fogF * 0.5);
+    const alpha = 0.66 * (1 - fogF * 0.5);
     for (let i = 0; i < 7; i++) {
       const ox = (hash(c.seed, i * 3.1) - 0.5) * c.r * 1.6;
       const oy = (hash(i * 7.7, c.seed) - 0.5) * c.r * 0.34 - hash(i, c.seed * 2) * c.r * 0.12;
       const r = c.r * (0.4 + hash(i, c.seed) * 0.42) * s;
-      ctx.fillStyle = i % 3 ? `rgba(255,246,235,${alpha})` : `rgba(247,196,137,${alpha * 0.5})`;
+      // Sunset palette: lit cream tops, apricot mids, a rose underside.
+      ctx.fillStyle = i % 3 === 0
+        ? `rgba(247,178,124,${alpha * 0.62})`
+        : i % 3 === 1
+          ? `rgba(255,246,235,${alpha})`
+          : `rgba(238,150,128,${alpha * 0.5})`;
       ctx.beginPath();
       ctx.ellipse(p.x + ox * s, p.y + oy * s, r, r * (0.3 + hash(i * 3, c.seed) * 0.14), 0, 0, Math.PI * 2);
       ctx.fill();
@@ -528,12 +627,130 @@ export class Renderer {
     const ctx = this.ctx;
     const p = this.project(x, y, z);
     if (!p) return;
-    const r = (16 + cyc * 52) * (this.cam.f / p.d);
-    ctx.fillStyle = `rgba(150,142,136,${0.30 * (1 - cyc)})`;
+    const r = (20 + cyc * 64) * (this.cam.f / p.d);
+    ctx.fillStyle = `rgba(198,170,160,${0.33 * (1 - cyc)})`;
     ctx.beginPath();
     ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
     ctx.fill();
     void state;
+  }
+
+  /** A shoreline rock: two shaded shards and a ring of foam. */
+  drawRock(r, state) {
+    const ctx = this.ctx;
+    const base = this.project(r.x, 0, r.z);
+    if (!base || base.d > 2400) return;
+    const s = r.s;
+    const peak = this.project(r.x + Math.sin(r.seed) * s * 0.3, s * (1.1 + hash(r.seed, 1) * 0.5), r.z);
+    const left = this.project(r.x - s * 1.15, 0.2, r.z + s * 0.4);
+    const right = this.project(r.x + s * 1.25, 0.2, r.z - s * 0.3);
+    if (!peak || !left || !right) return;
+    ctx.fillStyle = 'rgba(250,252,246,0.28)';
+    ctx.beginPath();
+    ctx.ellipse(base.x, base.y, s * 2.1 * (this.cam.f / base.d), s * 0.5 * (this.cam.f / base.d), 0, 0, Math.PI * 2);
+    ctx.fill();
+    const fogF = 1 - Math.exp(-base.d / 5200);
+    const tri = (pts, col) => {
+      const cc = mix(col, HAZE, fogF * 0.9);
+      ctx.fillStyle = css(cc);
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      ctx.lineTo(pts[1].x, pts[1].y);
+      ctx.lineTo(pts[2].x, pts[2].y);
+      ctx.closePath();
+      ctx.fill();
+    };
+    tri([left, peak, base], [104, 94, 82]);
+    tri([base, peak, right], [80, 70, 60]);
+    void state;
+  }
+
+  /** A small anchored boat: hull, mast and a cream sail catching the sun. */
+  drawBoat(b, state) {
+    const ctx = this.ctx;
+    const bob = Math.sin(state.time * 0.9 + b.seed * 3) * 0.35;
+    const fx = Math.sin(b.hdg), fz = -Math.cos(b.hdg);
+    const rx = Math.cos(b.hdg), rz = Math.sin(b.hdg);
+    const P = (u, v, y) => this.project(b.x + fx * u + rx * v, y, b.z + fz * u + rz * v);
+    const bow = P(7.5, 0, 1.1 + bob), stern = P(-7.5, 0, 1.1 + bob);
+    if (!bow || !stern || bow.d > 3200) return;
+    const s = this.cam.f / bow.d;
+    // A soft shadow/glint on the water under the hull.
+    ctx.fillStyle = 'rgba(10,40,50,0.30)';
+    ctx.beginPath();
+    ctx.ellipse((bow.x + stern.x) / 2, bow.y + 2.2 * s * 0.14 + 2, 8.4 * s, 1.5 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+    const hullL = P(-7.5, -1.9, 0.4 + bob), hullR = P(-7.5, 1.9, 0.4 + bob);
+    const bowL = P(7.5, -0.5, 0.4 + bob), bowR = P(7.5, 0.5, 0.4 + bob);
+    if (hullL && hullR && bowL && bowR) {
+      ctx.fillStyle = '#7a3b2a';
+      ctx.beginPath();
+      ctx.moveTo(stern.x, stern.y);
+      ctx.lineTo(bow.x, bow.y);
+      ctx.lineTo(bowL.x, bowL.y);
+      ctx.lineTo(hullL.x, hullL.y);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#93502f';
+      ctx.beginPath();
+      ctx.moveTo(stern.x, stern.y);
+      ctx.lineTo(bow.x, bow.y);
+      ctx.lineTo(bowR.x, bowR.y);
+      ctx.lineTo(hullR.x, hullR.y);
+      ctx.closePath();
+      ctx.fill();
+    }
+    const mastTop = P(0.5, 0, 11.5 + bob);
+    const mastBase = P(0.5, 0, 1.2 + bob);
+    if (mastTop && mastBase) {
+      ctx.strokeStyle = 'rgba(70,52,38,0.95)';
+      ctx.lineWidth = clamp(900 / bow.d, 0.8, 2.4);
+      ctx.beginPath();
+      ctx.moveTo(mastBase.x, mastBase.y);
+      ctx.lineTo(mastTop.x, mastTop.y);
+      ctx.stroke();
+      if (b.sail) {
+        const clew = P(-6.4, 0, 1.8 + bob);
+        if (clew) {
+          ctx.fillStyle = 'rgba(255,238,205,0.92)';
+          ctx.beginPath();
+          ctx.moveTo(mastTop.x, mastTop.y);
+          ctx.lineTo(mastBase.x, mastBase.y);
+          ctx.lineTo(clew.x, clew.y);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+    }
+  }
+
+  /** Gull flocks wheeling over the shore — two arcs of wingbeats. */
+  drawBirds(state) {
+    const ctx = this.ctx;
+    const flocks = [
+      { cx: -200, cz: 1500, y: 150, r: 260, w: 0.045, ph: 0, n: 5 },
+      { cx: 2350, cz: 720, y: 175, r: 340, w: -0.036, ph: 2.1, n: 6 },
+    ];
+    ctx.strokeStyle = 'rgba(32,27,36,0.78)';
+    ctx.lineCap = 'round';
+    for (const f of flocks) {
+      for (let i = 0; i < f.n; i++) {
+        const a = state.time * f.w + f.ph + i * 0.55;
+        const bx = f.cx + Math.cos(a) * f.r + i * 14;
+        const bz = f.cz + Math.sin(a) * f.r + i * 9;
+        const by = f.y + Math.sin(state.time * 0.7 + i * 1.7) * 9 + i * 3;
+        const p = this.project(bx, by, bz);
+        if (!p || p.d > 3000) continue;
+        const s = clamp(8200 / p.d, 3, 15);
+        const flap = Math.sin(state.time * 6.5 + i * 1.3) * 0.45;
+        ctx.lineWidth = clamp(1500 / p.d, 0.8, 2);
+        ctx.beginPath();
+        ctx.moveTo(p.x - s, p.y - s * flap);
+        ctx.quadraticCurveTo(p.x - s * 0.4, p.y + s * 0.28, p.x, p.y);
+        ctx.quadraticCurveTo(p.x + s * 0.4, p.y + s * 0.28, p.x + s, p.y - s * flap);
+        ctx.stroke();
+      }
+    }
   }
 
   // -------------------------------------------------------------- rings
